@@ -20,6 +20,20 @@ const DARK_BG = '#131313';           // main body background
 const BLUE_ACCENT = '#3B5BDB';       // button, toggle
 const BORDER_PURPLE = '#5B4FCF';     // search card border glow
 
+const BackgroundVectors = () => {
+  return (
+    <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
+      <Image source={require('../../assets/vector1.png')} style={[styles.bgVector, { top: 20, left: -20, width: 80, height: 80 }]} />
+      <Image source={require('../../assets/vector2.png')} style={[styles.bgVector, { top: 120, right: -10, width: 100, height: 100 }]} />
+      <Image source={require('../../assets/vector3.png')} style={[styles.bgVector, { top: 300, left: 30, width: 120, height: 120 }]} />
+      <Image source={require('../../assets/vector4.png')} style={[styles.bgVector, { top: 400, right: 40, width: 90, height: 90 }]} />
+      <Image source={require('../../assets/vector6.png')} style={[styles.bgVector, { top: 650, right: -20, width: 110, height: 110 }]} />
+      <Image source={require('../../assets/vector7.png')} style={[styles.bgVector, { top: 180, left: 150, width: 60, height: 60 }]} />
+      <Image source={require('../../assets/vector8.png')} style={[styles.bgVector, { top: 480, left: 120, width: 70, height: 70 }]} />
+    </View>
+  );
+};
+
 export const HomeScreen = () => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
@@ -61,6 +75,7 @@ export const HomeScreen = () => {
 
       {/* ── DARK BODY ── */}
       <View style={styles.bodySection}>
+        <BackgroundVectors />
         {/* Category bar – white card */}
         <View style={styles.categoryBar}>
           {/* Bike & Cashback pill */}
@@ -206,6 +221,13 @@ const styles = StyleSheet.create({
   bodySection: {
     flex: 1,
     backgroundColor: DARK_BG,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  bgVector: {
+    position: 'absolute',
+    resizeMode: 'contain',
+    opacity: 0.1,
   },
   categoryBar: {
     flexDirection: 'row',

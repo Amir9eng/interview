@@ -8,7 +8,7 @@ import {
   Image,
   ScrollView,
 } from 'react-native';
-import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
+import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { CustomText } from '../components/CustomText';
@@ -16,66 +16,41 @@ import { MapPin } from 'lucide-react-native';
 
 const { width, height } = Dimensions.get('window');
 
-// ─── Constants ────────────────────────────────────────────────────────────────
+const MAP_HEIGHT  = height * 0.54;
+const SHEET_HEIGHT = height * 0.5;
+const NAVY = '#1C1F3A';
 
-// Lagos coordinates
-const ORIGIN      = { latitude: 6.5244, longitude: 3.3792 };   // rider position
-const DESTINATION = { latitude: 6.5750, longitude: 3.4250 };   // drop-off
-
-// Curved route waypoints (simulates a road curve)
-const ROUTE_COORDS = [
-  { latitude: 6.5244, longitude: 3.3792 },
-  { latitude: 6.5300, longitude: 3.3900 },
-  { latitude: 6.5400, longitude: 3.4050 },
-  { latitude: 6.5560, longitude: 3.4180 },
-  { latitude: 6.5700, longitude: 3.4230 },
-  { latitude: 6.5750, longitude: 3.4250 },
-];
-
-const MAP_REGION = {
-  latitude: 6.5490,
-  longitude: 3.4000,
-  latitudeDelta: 0.075,
-  longitudeDelta: 0.075,
-};
-
-// ─── Ripple animation component ──────────────────────────────────────────────
+// ─── Ripple rings ─────────────────────────────────────────────────────────────
 
 const RippleRings = () => {
   const ring1 = useRef(new Animated.Value(0)).current;
   const ring2 = useRef(new Animated.Value(0)).current;
+  const ring3 = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     const pulse = (anim: Animated.Value, delay: number) =>
       Animated.loop(
         Animated.sequence([
           Animated.delay(delay),
-          Animated.timing(anim, {
-            toValue: 1,
-            duration: 1600,
-            useNativeDriver: true,
-          }),
-          Animated.timing(anim, {
-            toValue: 0,
-            duration: 0,
-            useNativeDriver: true,
-          }),
+          Animated.timing(anim, { toValue: 1, duration: 2000, useNativeDriver: true }),
+          Animated.timing(anim, { toValue: 0, duration: 0,    useNativeDriver: true }),
         ])
       ).start();
-
     pulse(ring1, 0);
-    pulse(ring2, 600);
+    pulse(ring2, 500);
+    pulse(ring3, 1000);
   }, []);
 
   const ringStyle = (anim: Animated.Value) => ({
-    transform: [{ scale: anim.interpolate({ inputRange: [0, 1], outputRange: [1, 2.4] }) }],
-    opacity: anim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.5, 0.2, 0] }),
+    transform: [{ scale: anim.interpolate({ inputRange: [0, 1], outputRange: [1, 3.2] }) }],
+    opacity:   anim.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0.55, 0.18, 0] }),
   });
 
   return (
-    <View style={styles.rippleContainer}>
+    <View style={styles.rippleWrap}>
       <Animated.View style={[styles.rippleRing, ringStyle(ring1)]} />
       <Animated.View style={[styles.rippleRing, ringStyle(ring2)]} />
+      <Animated.View style={[styles.rippleRing, ringStyle(ring3)]} />
     </View>
   );
 };
@@ -83,147 +58,181 @@ const RippleRings = () => {
 // ─── Rider marker ─────────────────────────────────────────────────────────────
 
 const RiderMarker = () => (
-  <View style={styles.riderMarkerWrapper}>
+  <View style={styles.riderOuter}>
     <RippleRings />
     <View style={styles.riderAvatarRing}>
       <Image
-        source={{ uri: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80&h=80&fit=crop&crop=face' }}
-        style={styles.riderAvatar}
+        source={{ uri: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop&crop=face' }}
+        style={styles.riderImg}
       />
     </View>
   </View>
 );
 
-// ─── Destination marker ───────────────────────────────────────────────────────
-
+// ─── Destination pin + speech bubble ─────────────────────────────────────────
+//
+//   ●   ← navy teardrop pin (circle + pointed bottom)
+//   |   ← short stem
+//   △   ← upward triangle caret (white, points to pin)
+//  [30 mins]  ← white rounded bubble
+//
 const DestinationMarker = () => (
-  <View style={styles.destMarkerWrapper}>
-    <View style={styles.destPin}>
-      <View style={styles.destPinDot} />
+  <View style={styles.destWrapper}>
+
+    {/* Teardrop pin: circle on top, sharp point at bottom */}
+    <View style={styles.destPinOuter}>
+      {/* White inner dot */}
+      <View style={styles.destPinInner} />
     </View>
-    <View style={styles.etaBubble}>
-      <CustomText style={styles.etaText}>30 mins</CustomText>
-    </View>
-  </View>
-);
+    {/* The "point" of the teardrop */}
+    <View style={styles.destPinTail} />
 
-// ─── Address pill (floating over map) ────────────────────────────────────────
+    {/* Short gap */}
+    <View style={{ height: 4 }} />
 
-const AddressPill = () => (
-  <View style={styles.addressPill}>
-    <View style={styles.addressDot} />
-    <CustomText style={styles.addressText}>
-      31, John Avenue, olabisi estate, Lekki, Lagos
-    </CustomText>
-  </View>
-);
-
-// ─── Runner avatars row ───────────────────────────────────────────────────────
-
-const RunnerAvatars = () => {
-  const urls = [
-    'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=48&h=48&fit=crop&crop=face',
-    'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=48&h=48&fit=crop&crop=face',
-    'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=48&h=48&fit=crop&crop=face',
-  ];
-  return (
-    <View style={styles.runnersRow}>
-      <CustomText style={styles.runnersText}>3 runners viewing request...</CustomText>
-      <View style={styles.avatarStack}>
-        {urls.map((url, i) => (
-          <View
-            key={i}
-            style={[styles.stackedAvatarRing, { marginLeft: i === 0 ? 0 : -10, zIndex: 3 - i }]}
-          >
-            <Image source={{ uri: url }} style={styles.stackedAvatar} />
-          </View>
-        ))}
+    {/* ETA bubble with upward triangle caret */}
+    <View style={styles.etaContainer}>
+      {/* Triangle pointing UP toward the pin */}
+      <View style={styles.etaTriangle} />
+      <View style={styles.etaBubble}>
+        <CustomText style={styles.etaText}>30 mins</CustomText>
       </View>
     </View>
-  );
-};
+
+  </View>
+);
+
+// ─── Address pill ─────────────────────────────────────────────────────────────
+
+const AddressPill = () => (
+  /* Thick white outer border = white wrapper with padding */
+  <View style={styles.addressOuter}>
+    <View style={styles.addressInner}>
+      <View style={styles.addressDot} />
+      <CustomText style={styles.addressText}>
+        31, John Avenue, olabisi estate, Lekki, Lagos
+      </CustomText>
+    </View>
+  </View>
+);
+
+// ─── Runner avatars ───────────────────────────────────────────────────────────
+
+const RunnerAvatars = () => (
+  <View style={styles.runnersRow}>
+    <CustomText style={styles.runnersText}>3 runners viewing request...</CustomText>
+    <View style={styles.avatarStack}>
+      {[0, 1, 2].map((i) => (
+        <View
+          key={i}
+          style={[styles.runnerRing, { marginLeft: i === 0 ? 0 : -10, zIndex: 3 - i }]}
+        />
+      ))}
+    </View>
+  </View>
+);
 
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 
 export const TrackingScreen = () => {
   const navigation = useNavigation<any>();
-  const insets = useSafeAreaInsets();
+  const insets     = useSafeAreaInsets();
+
+  // Rider position: ~23% from left, ~72% down the map
+  const riderX = width * 0.23;
+  const riderY = MAP_HEIGHT * 0.72;
+
+  // Destination position: ~87% from left, ~30% down the map
+  const destX = width * 0.87;
+  const destY = MAP_HEIGHT * 0.28;
 
   return (
     <View style={styles.container}>
 
-      {/* ── Full-screen map ── */}
-      <MapView
-        style={styles.map}
-        provider={PROVIDER_DEFAULT}
-        initialRegion={MAP_REGION}
-        showsUserLocation={false}
-        showsPointsOfInterest={false}
-        showsBuildings={false}
-      >
-        {/* Route polyline — thick dark navy */}
-        <Polyline
-          coordinates={ROUTE_COORDS}
-          strokeColor="#1C1F3A"
-          strokeWidth={5}
-          lineCap="round"
-          lineJoin="round"
-        />
+      {/* ══ MAP ZONE ══ */}
+      <View style={[styles.mapZone, { height: MAP_HEIGHT }]}>
+        {/* Light blue map background */}
+        <View style={[StyleSheet.absoluteFillObject, styles.mapBg]} />
 
-        {/* Rider marker with ripple */}
-        <Marker coordinate={ORIGIN} anchor={{ x: 0.5, y: 0.5 }}>
+        {/* SVG route line — connects rider center to destination pin center */}
+        <Svg
+          width={width}
+          height={MAP_HEIGHT}
+          style={StyleSheet.absoluteFillObject}
+          pointerEvents="none"
+        >
+          <Path
+            d={`
+              M ${riderX} ${riderY}
+              C ${riderX + width * 0.15} ${riderY + 10},
+                ${riderX + width * 0.28} ${riderY - MAP_HEIGHT * 0.10},
+                ${riderX + width * 0.38} ${riderY - MAP_HEIGHT * 0.18}
+              C ${riderX + width * 0.48} ${riderY - MAP_HEIGHT * 0.26},
+                ${destX - width * 0.12}  ${destY + MAP_HEIGHT * 0.14},
+                ${destX}                 ${destY + 15}
+            `}
+            stroke={NAVY}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        </Svg>
+
+        {/* Rider marker (centered on riderX, riderY) */}
+        <View style={[styles.absMarker, { left: riderX - 32, top: riderY - 32 }]}>
           <RiderMarker />
-        </Marker>
+        </View>
 
-        {/* Destination marker + ETA bubble */}
-        <Marker coordinate={DESTINATION} anchor={{ x: 0.5, y: 1 }}>
+        {/* Destination marker — pin head centered at destX, top edge at destY */}
+        {/* left: destX - 60 centers the 120px wrapper so pin circle sits exactly on destX */}
+        <View style={[styles.absMarker, { left: destX - 60, top: destY - 15 }]}>
           <DestinationMarker />
-        </Marker>
-      </MapView>
+        </View>
+      </View>
 
       {/* ── Floating address pill ── */}
-      <View style={[styles.addressLayer, { top: insets.top + 12 }]}>
+      <View style={[styles.addressLayer, { top: insets.top + 14 }]}>
         <AddressPill />
       </View>
 
-      {/* ── Bottom sheet ── */}
-      <View style={styles.sheet}>
-        {/* Drag handle */}
+      {/* ══ BOTTOM SHEET ══ */}
+      <View style={[styles.sheet, { height: SHEET_HEIGHT }]}>
         <View style={styles.dragHandle} />
 
         <ScrollView
           contentContainerStyle={styles.sheetContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* Runners row */}
           <RunnerAvatars />
 
-          {/* Waiting card — blue-tinted */}
+          {/* Waiting card */}
           <View style={styles.waitingCard}>
-            {/* Map/image placeholder — grey rounded rect */}
-            <View style={styles.waitingImagePlaceholder} />
+            <View style={styles.waitingImg} />
             <CustomText style={styles.waitingTitle}>
               Don't worry it will only take a minute
             </CustomText>
-            <CustomText style={styles.waitingSubtitle}>Please be patient...</CustomText>
+            <CustomText style={styles.waitingSub}>Please be patient...</CustomText>
           </View>
 
-          {/* Pick-up address row */}
+          {/* Pick-up address */}
           <View style={styles.pickupSection}>
             <CustomText style={styles.pickupLabel}>Pick-up Address</CustomText>
             <View style={styles.pickupRow}>
-              <View style={styles.pickupIconWrap}>
+              <View style={styles.pickupIcon}>
                 <MapPin size={18} color="#3B82F6" strokeWidth={2} />
               </View>
               <CustomText style={styles.pickupName}>Kingdom Hall</CustomText>
               <View style={styles.amountPill}>
-                <CustomText style={styles.amountNaira}>₦</CustomText>
+                <View style={styles.nairaCircle}>
+                  <CustomText style={styles.nairaText}>₦</CustomText>
+                </View>
                 <CustomText style={styles.amountValue}>60,000</CustomText>
               </View>
             </View>
           </View>
 
-          {/* Cancel button — soft pink */}
+          {/* Cancel */}
           <TouchableOpacity
             style={styles.cancelBtn}
             activeOpacity={0.8}
@@ -239,150 +248,167 @@ export const TrackingScreen = () => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const SHEET_HEIGHT = height * 0.5;
-const NAVY = '#1C1F3A';
-
 const styles = StyleSheet.create({
 
-  container: {
-    flex: 1,
-    backgroundColor: '#E8F0FE',
-  },
+  container: { flex: 1, backgroundColor: '#C9DCF0' },
 
   // Map
-  map: {
-    width,
-    height,
+  mapZone: {
     position: 'absolute',
-    top: 0,
-    left: 0,
+    top: 0, left: 0, right: 0,
+    overflow: 'hidden',
   },
+  mapBg: { backgroundColor: '#D6E8F5' },
+  absMarker: { position: 'absolute' },
 
-  // Floating address pill
+  // Address pill — thick white outer border via wrapper padding
   addressLayer: {
     position: 'absolute',
-    left: 16,
-    right: 16,
-    zIndex: 20,
+    left: 16, right: 16,
+    zIndex: 30,
   },
-  addressPill: {
+  addressOuter: {
     backgroundColor: '#fff',
-    borderRadius: 50,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
+    borderRadius: 22,
+    padding: 6,                    // thick white border effect
+    borderWidth: 6,
+    borderColor: '#fff',
+    shadowColor: '#000',
+    shadowOpacity: 0.13,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 14,
+    elevation: 8,
+  },
+  addressInner: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
     flexDirection: 'row',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowOffset: { width: 0, height: 3 },
-    shadowRadius: 10,
-    elevation: 6,
   },
   addressDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 11, height: 11, borderRadius: 6,
     backgroundColor: '#3B82F6',
-    marginRight: 10,
-    flexShrink: 0,
+    marginRight: 12, flexShrink: 0,
   },
   addressText: {
-    fontSize: 13,
-    color: '#1C1F3A',
-    fontWeight: '500',
-    flex: 1,
+    fontSize: 14, color: NAVY, fontWeight: '500', flex: 1,
   },
 
-  // Rider marker
-  riderMarkerWrapper: {
-    width: 64,
-    height: 64,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rippleContainer: {
+  // Ripple
+  rippleWrap: {
     position: 'absolute',
-    width: 60,
-    height: 60,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 80, height: 80,
+    alignItems: 'center', justifyContent: 'center',
   },
   rippleRing: {
     position: 'absolute',
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 2,
-    borderColor: '#3B82F6',
-    backgroundColor: 'rgba(59,130,246,0.1)',
-  },
-  riderAvatarRing: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    borderWidth: 3,
-    borderColor: '#fff',
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 6,
-    elevation: 6,
-  },
-  riderAvatar: {
-    width: 40,
-    height: 40,
+    width: 52, height: 52, borderRadius: 26,
+    borderWidth: 1.5,
+    borderColor: 'rgba(59,130,246,0.5)',
+    backgroundColor: 'rgba(59,130,246,0.07)',
   },
 
-  // Destination marker
-  destMarkerWrapper: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 6,
+  // Rider
+  riderOuter: {
+    width: 64, height: 64,
+    alignItems: 'center', justifyContent: 'center',
   },
-  destPin: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+  riderAvatarRing: {
+    width: 44, height: 44, borderRadius: 22,
+    borderWidth: 3, borderColor: '#fff',
+    overflow: 'hidden',
+    backgroundColor: '#E5E7EB',
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowOffset: { width: 0, height: 3 },
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  riderImg: { width: 38, height: 38 },
+
+  // Destination — teardrop pin
+  destWrapper: { alignItems: 'center', width: 120 },
+
+  // The round head of the pin
+  destPinOuter: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: NAVY,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: NAVY,
-    shadowOpacity: 0.4,
-    shadowOffset: { width: 0, height: 3 },
-    shadowRadius: 6,
-    elevation: 5,
+    shadowOpacity: 0.5,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 8,
+    elevation: 8,
+    zIndex: 2,
   },
-  destPinDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  destPinInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     backgroundColor: '#fff',
+  },
+  // The pointy bottom tail of the teardrop (downward triangle)
+  destPinTail: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 7,
+    borderRightWidth: 7,
+    borderTopWidth: 12,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: NAVY,
+    marginTop: -2,               // overlap slightly with circle for seamless join
+    zIndex: 1,
+  },
+
+  destStem: { width: 0, height: 0 }, // no longer needed, kept to avoid missing key errors
+
+  // ETA bubble
+  etaContainer: { alignItems: 'center' },
+  // Upward triangle caret — white, points up toward the pin tail above
+  etaTriangle: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 9,
+    borderRightWidth: 9,
+    borderBottomWidth: 10,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderBottomColor: '#fff',
+    // pull it right against the bubble so they look connected
+    marginBottom: -1,
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowOffset: { width: 0, height: -1 },
+    shadowRadius: 2,
+    elevation: 4,
   },
   etaBubble: {
     backgroundColor: '#fff',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 14,
     shadowColor: '#000',
     shadowOpacity: 0.12,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 6,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 3 },
+    shadowRadius: 8,
+    elevation: 5,
   },
   etaText: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '800',
     color: NAVY,
   },
 
-  // Bottom sheet
+  // Sheet
   sheet: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: SHEET_HEIGHT,
+    bottom: 0, left: 0, right: 0,
     backgroundColor: '#fff',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
@@ -394,47 +420,29 @@ const styles = StyleSheet.create({
   },
   dragHandle: {
     alignSelf: 'center',
-    width: 44,
-    height: 5,
-    borderRadius: 3,
+    width: 48, height: 5, borderRadius: 3,
     backgroundColor: '#D1D5DB',
-    marginTop: 10,
-    marginBottom: 4,
+    marginTop: 10, marginBottom: 6,
   },
   sheetContent: {
     paddingHorizontal: 20,
-    paddingBottom: 32,
-    paddingTop: 8,
+    paddingBottom: 36,
+    paddingTop: 6,
   },
 
-  // Runners row
+  // Runners
   runnersRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 14,
   },
-  runnersText: {
-    fontSize: 13,
-    color: '#6B7280',
-    fontStyle: 'italic',
-  },
-  avatarStack: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  stackedAvatarRing: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: '#fff',
-    overflow: 'hidden',
-    backgroundColor: '#E5E7EB',
-  },
-  stackedAvatar: {
-    width: 28,
-    height: 28,
+  runnersText: { fontSize: 13, color: '#6B7280', fontStyle: 'italic' },
+  avatarStack: { flexDirection: 'row', alignItems: 'center' },
+  runnerRing: {
+    width: 34, height: 34, borderRadius: 17,
+    borderWidth: 2, borderColor: '#fff',
+    backgroundColor: '#D1D5DB',
   },
 
   // Waiting card
@@ -444,90 +452,57 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     marginBottom: 18,
   },
-  waitingImagePlaceholder: {
-    width: '100%',
-    height: 140,
+  waitingImg: {
+    width: '100%', height: 138,
     backgroundColor: '#D1D5DB',
     borderRadius: 12,
   },
   waitingTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#1C1F3A',
+    fontSize: 16, fontWeight: '700', color: NAVY,
     textAlign: 'center',
-    marginTop: 14,
-    marginHorizontal: 16,
-    lineHeight: 22,
+    marginTop: 14, marginHorizontal: 16, lineHeight: 23,
   },
-  waitingSubtitle: {
-    fontSize: 13,
-    color: '#9CA3AF',
+  waitingSub: {
+    fontSize: 13, color: '#6B7280',
     textAlign: 'center',
-    fontStyle: 'italic',
-    marginTop: 4,
-    marginBottom: 16,
+    marginTop: 6, marginBottom: 16,
   },
 
   // Pick-up section
-  pickupSection: {
-    marginBottom: 18,
-  },
-  pickupLabel: {
-    fontSize: 12,
-    color: '#9CA3AF',
-    fontWeight: '500',
-    marginBottom: 10,
-  },
-  pickupRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  pickupIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#EEF4FF',
-    alignItems: 'center',
-    justifyContent: 'center',
+  pickupSection: { marginBottom: 18 },
+  pickupLabel: { fontSize: 12, color: '#9CA3AF', marginBottom: 8, fontWeight: '600' },
+  pickupRow: { flexDirection: 'row', alignItems: 'center' },
+  pickupIcon: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center', justifyContent: 'center',
     marginRight: 10,
   },
-  pickupName: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#1C1F3A',
-    flex: 1,
-  },
+  pickupName: { fontSize: 15, fontWeight: '600', color: NAVY, flex: 1 },
   amountPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EEF4FF',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-    gap: 2,
+    backgroundColor: '#F3F4F6',
+    borderRadius: 20,
+    paddingRight: 10,
+    overflow: 'hidden',
   },
-  amountNaira: {
-    fontSize: 14,
-    color: '#3B82F6',
-    fontWeight: '700',
+  nairaCircle: {
+    width: 28, height: 28, borderRadius: 14,
+    backgroundColor: NAVY,
+    alignItems: 'center', justifyContent: 'center',
+    marginRight: 6,
   },
-  amountValue: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#1C1F3A',
-  },
+  nairaText: { fontSize: 13, fontWeight: '700', color: '#fff' },
+  amountValue: { fontSize: 13, fontWeight: '700', color: NAVY },
 
   // Cancel button
   cancelBtn: {
-    backgroundColor: '#FFE4E6',
-    borderRadius: 18,
-    paddingVertical: 18,
+    backgroundColor: '#FEE2E2',
+    borderRadius: 14,
+    paddingVertical: 15,
     alignItems: 'center',
+    marginTop: 4,
   },
-  cancelText: {
-    color: '#E11D48',
-    fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
+  cancelText: { fontSize: 15, fontWeight: '700', color: '#EF4444' },
 });
